@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><InvariantGlobalization>true</InvariantGlobalization><UseAppHost>false</UseAppHost></PropertyGroup>
+  <ItemGroup><Reference Include="0Harmony"><HintPath>../../src/harmony/Lib.Harmony/bin/Release/net10.0/0Harmony.dll</HintPath></Reference></ItemGroup>
+</Project>

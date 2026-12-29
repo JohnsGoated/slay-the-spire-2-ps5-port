@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><AssemblyName>Sts2Port</AssemblyName><Nullable>disable</Nullable><LangVersion>latest</LangVersion><AllowUnsafeBlocks>true</AllowUnsafeBlocks><CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies><DebugType>none</DebugType><GenerateAssemblyInfo>false</GenerateAssemblyInfo><GenerateDependencyFile>false</GenerateDependencyFile></PropertyGroup>
+  <ItemGroup><Reference Include="sts2;GodotSharp;0Harmony"><HintPath>../../out/app-game/data_sts2_linuxbsd_x86_64/%(Identity).dll</HintPath><Private>false</Private></Reference></ItemGroup>
+</Project>

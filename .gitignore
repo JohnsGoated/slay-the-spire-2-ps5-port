@@ -1,0 +1,8 @@
+/out/
+/src/
+/tools/
+obj/
+bin/
+__pycache__/
+build/uploaded.json
+*.zip

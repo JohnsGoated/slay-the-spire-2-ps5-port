@@ -1,0 +1,196 @@
+diff --git a/src/MonoMod.Core/Platforms/PlatformTriple.cs b/src/MonoMod.Core/Platforms/PlatformTriple.cs
+index 1675e76..b9effc6 100644
+--- a/src/MonoMod.Core/Platforms/PlatformTriple.cs
++++ b/src/MonoMod.Core/Platforms/PlatformTriple.cs
+@@ -1,4 +1,4 @@
+-using MonoMod.Core.Utils;
++﻿using MonoMod.Core.Utils;
+ using MonoMod.Logs;
+ using MonoMod.Utils;
+ using System;
+@@ -89,6 +89,9 @@ namespace MonoMod.Core.Platforms
+                 OSKind.Android => throw new NotImplementedException(),
+                 OSKind.OSX => new Systems.MacOSSystem(),
+                 OSKind.IOS => throw new NotImplementedException(),
++#if NETCOREAPP
++                OSKind.FreeBSD when PlatformDetection.IsPS5 => new Systems.PS5System(),
++#endif
+                 OSKind.FreeBSD => new Systems.FreeBSDSystem(),
+                 OSKind.BSD or OSKind.OpenBSD or OSKind.NetBSD => throw new NotImplementedException(),
+                 OSKind.Windows or OSKind.Wine => new Systems.WindowsSystem(),
+diff --git a/src/MonoMod.Core/Platforms/Runtimes/CoreBaseRuntime.cs b/src/MonoMod.Core/Platforms/Runtimes/CoreBaseRuntime.cs
+index 542ffa6..792d512 100644
+--- a/src/MonoMod.Core/Platforms/Runtimes/CoreBaseRuntime.cs
++++ b/src/MonoMod.Core/Platforms/Runtimes/CoreBaseRuntime.cs
+@@ -127,6 +127,10 @@ namespace MonoMod.Core.Platforms.Runtimes
+ 
+         private unsafe IntPtr GetJitObject()
+         {
++#if NETCOREAPP
++            if (System is Systems.PS5System ps5)
++                return ps5.GetJit();
++#endif
+             var path = GetClrJitPath();
+ 
+             if (!DynDll.TryOpenLibrary(path, out var clrjit))
+diff --git a/src/MonoMod.Utils/Extensions.CecilIsRefl.cs b/src/MonoMod.Utils/Extensions.CecilIsRefl.cs
+index 1bda90a..cf6ab9d 100644
+--- a/src/MonoMod.Utils/Extensions.CecilIsRefl.cs
++++ b/src/MonoMod.Utils/Extensions.CecilIsRefl.cs
+@@ -1,4 +1,4 @@
+-﻿using Mono.Cecil;
++using Mono.Cecil;
+ using System;
+ using System.Linq;
+ using System.Reflection;
+@@ -285,14 +285,17 @@ namespace MonoMod.Utils
+ 
+                 var retType = (methodInfo as System.Reflection.MethodInfo)?.ReturnParameter.TryGetModifiedType() ?? typeof(void);
+                 if (!methodRef.ReturnType.Relink(resolver, null).Is(retType) &&
+-                    !methodRef.ReturnType.Is(retType))
++                    !methodRef.ReturnType.Is(retType) &&
++                    // Imported references carry no modifiers (init-only setters have one on their return type).
++                    !methodRef.ReturnType.Relink(resolver, null).Is((methodInfo as System.Reflection.MethodInfo)?.ReturnType ?? typeof(void)))
+                     return false;
+ 
+                 for (var i = 0; i < paramRefs.Count; i++)
+                 {
+                     var paramType = paramInfos[i].TryGetModifiedType();
+                     if (!paramRefs[i].ParameterType.Relink(resolver, null).Is(paramType) &&
+-                        !paramRefs[i].ParameterType.Is(paramType))
++                        !paramRefs[i].ParameterType.Is(paramType) &&
++                        !paramRefs[i].ParameterType.Relink(resolver, null).Is(paramInfos[i].ParameterType))
+                         return false;
+                 }
+ 
+diff --git a/src/MonoMod.Utils/PlatformDetection.cs b/src/MonoMod.Utils/PlatformDetection.cs
+index 3089b5d..0b65b5c 100644
+--- a/src/MonoMod.Utils/PlatformDetection.cs
++++ b/src/MonoMod.Utils/PlatformDetection.cs
+@@ -82,8 +82,22 @@ namespace MonoMod.Utils
+             }
+         }
+ 
++        /// <summary>The runtime property a PS5 host sets to the address of its function table.</summary>
++        public const string PS5ApiProperty = "PS5_NATIVE_API";
++
++        /// <summary>Whether this process is a PS5 program hosting the runtime.</summary>
++        public static bool IsPS5 { get; } =
++#if NETCOREAPP
++            AppContext.GetData(PS5ApiProperty) is string;
++#else
++            false;
++#endif
++
+         private static (OSKind OS, ArchitectureKind Arch) DetectPlatformInfo()
+         {
++            if (IsPS5)
++                return (OSKind.FreeBSD, ArchitectureKind.x86_64);
++
+             var os = OSKind.Unknown;
+             var arch = ArchitectureKind.Unknown;
+ 
+diff --git a/src/MonoMod.Core/Platforms/Systems/PS5System.cs b/src/MonoMod.Core/Platforms/Systems/PS5System.cs
+new file mode 100644
+index 0000000..0133102
+--- /dev/null
++++ b/src/MonoMod.Core/Platforms/Systems/PS5System.cs
+@@ -0,0 +1,98 @@
++#if NETCOREAPP
++using MonoMod.Core.Platforms.Memory;
++using MonoMod.Utils;
++using System;
++using System.Collections.Generic;
++using System.ComponentModel;
++using System.Diagnostics.CodeAnalysis;
++using System.Globalization;
++using System.Runtime.InteropServices;
++
++namespace MonoMod.Core.Platforms.Systems
++{
++    // A PS5 process that hosts CoreCLR itself: the JIT is linked into the program, so there is no clrjit file to find,
++    // and code pages have to go through the console's own calls. The host passes the address of a function table
++    // (PS5_NATIVE_API in the runtime properties), and everything that touches memory goes through it.
++    internal sealed unsafe class PS5System : ISystem
++    {
++        [StructLayout(LayoutKind.Sequential)]
++        private struct Api
++        {
++            public nuint Version, PageSize;
++            public delegate* unmanaged[Cdecl]<IntPtr> GetJit;
++            public delegate* unmanaged[Cdecl]<IntPtr, IntPtr*, nint*, int*, int> Query;
++            public delegate* unmanaged[Cdecl]<IntPtr, nint, int, IntPtr> Alloc;
++            public delegate* unmanaged[Cdecl]<IntPtr, nint, int> Free;
++            public delegate* unmanaged[Cdecl]<IntPtr, nint, nint> Readable;
++            public delegate* unmanaged[Cdecl]<IntPtr, void*, void*, nint, int, int> Patch;
++            public delegate* unmanaged[Cdecl]<uint, int, IntPtr> JitHook;
++        }
++
++        private readonly Api* api;
++        private readonly QueryingPagedMemoryAllocator allocator;
++
++        public PS5System()
++        {
++            api = (Api*)long.Parse((string)AppContext.GetData(PlatformDetection.PS5ApiProperty)!, CultureInfo.InvariantCulture);
++            if (api->Version != 1)
++                throw new PlatformNotSupportedException("The PS5 host's function table has another version");
++            allocator = new QueryingPagedMemoryAllocator(new PageAllocator(api));
++            DefaultAbi = new Abi(
++                new[] { SpecialArgumentKind.ReturnBuffer, SpecialArgumentKind.ThisPointer, SpecialArgumentKind.UserArguments },
++                SystemVABI.ClassifyAMD64, true);
++        }
++
++        public OSKind Target => OSKind.FreeBSD;
++        public SystemFeature Features => SystemFeature.RWXPages | SystemFeature.RXPages | SystemFeature.MayUseNativeJitHooks;
++        public Abi? DefaultAbi { get; }
++        public IMemoryAllocator MemoryAllocator => allocator;
++
++        // The native JIT hook keeps managed frames out of the JIT, so nothing has to carry exceptions across them.
++        public INativeExceptionHelper? NativeExceptionHelper => null;
++
++        public IntPtr GetJit() => api->GetJit();
++        public IEnumerable<LoadedModule> EnumerateLoadedModules() => Array.Empty<LoadedModule>();
++        public IEnumerable<string?> EnumerateLoadedModuleFiles() => Array.Empty<string?>();
++        public nint GetSizeOfReadableMemory(IntPtr start, nint guess) => api->Readable(start, guess);
++        public void FlushInstructionCache(IntPtr address, nuint size) { }
++        public IntPtr GetNativeJitHookConfig(uint runtimeId, int runtimeMajMin) => api->JitHook(runtimeId, runtimeMajMin);
++
++        public void PatchData(PatchTargetKind targetKind, IntPtr patchTarget, ReadOnlySpan<byte> data, Span<byte> backup)
++        {
++            fixed (byte* d = data, b = backup)
++            {
++                var err = api->Patch(patchTarget, d, backup.Length >= data.Length ? b : null, data.Length, targetKind == PatchTargetKind.Executable ? 1 : 0);
++                if (err != 0)
++                    throw new Win32Exception(err);
++            }
++        }
++
++        private sealed class PageAllocator : QueryingMemoryPageAllocatorBase
++        {
++            private readonly Api* api;
++            public PageAllocator(Api* api) => this.api = api;
++            public override uint PageSize => (uint)api->PageSize;
++
++            public override bool TryQueryPage(IntPtr pageAddr, out bool isFree, out IntPtr allocBase, out nint allocSize)
++            {
++                IntPtr start; nint size; int free;
++                var ok = api->Query(pageAddr, &start, &size, &free) == 0;
++                (isFree, allocBase, allocSize) = ok ? (free != 0, start, size) : (false, IntPtr.Zero, 0);
++                return ok;
++            }
++
++            public override bool TryAllocatePage(nint size, bool executable, out IntPtr allocated)
++                => TryAllocatePage(IntPtr.Zero, size, executable, out allocated);
++            public override bool TryAllocatePage(IntPtr pageAddr, nint size, bool executable, out IntPtr allocated)
++                => (allocated = api->Alloc(pageAddr, size, executable ? 1 : 0)) != IntPtr.Zero;
++
++            public override bool TryFreePage(IntPtr pageAddr, [NotNullWhen(false)] out string? errorMsg)
++            {
++                var err = api->Free(pageAddr, (nint)api->PageSize);
++                errorMsg = err == 0 ? null : new Win32Exception(err).Message;
++                return err == 0;
++            }
++        }
++    }
++}
++#endif
