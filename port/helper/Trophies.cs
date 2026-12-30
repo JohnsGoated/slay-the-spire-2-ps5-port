@@ -1,4 +1,4 @@
-// The game's achievements as trophies of the console. The game (0.111.1) has the list, the texts, the pictures and most of the checks, but nothing happens
+// The game's achievements as trophies of the console. The game (0.111.1, 0.115.0) has the list, the texts, the pictures and most of the checks, but nothing happens
 // when one is earned; this fills that in. The trophy set is made on the console from the player's own game, and a small program (port/trophies/trophy_relay.c)
 // that goes to the payload loader on port 9021 puts it into the console's trophy list and shows the console's trophy message.
 using System; using System.Collections.Generic; using System.IO; using System.Linq; using System.Net; using System.Net.Sockets; using System.Reflection; using System.Text; using System.Threading; using System.Threading.Tasks;
@@ -11,10 +11,16 @@ static class Trophies
     static readonly Achievement[] All = Enum.GetValues<Achievement>().OrderBy(a => (int)a).ToArray(); static readonly object _lock = new(); static bool _made, _busy, _again; static Dictionary<int, long> _have = new(); static int _step = -1; static readonly List<(string, byte[])> _files = new(); static string _stamp;
     public static void Install(Harmony h)
     {
+        if (!Ready) { Boot.Say("trophies: this version of the game counts wins in a way the port doesn't know"); return; }
         void P(Type t, string n, string own) => h.Patch(AccessTools.Method(t, n), prefix: new HarmonyMethod(typeof(Trophies), own));
         P(typeof(AchievementsUtil), "Unlock", nameof(Unlock)); P(typeof(AchievementsHelper), "AfterRunEnded", nameof(RunEnded)); P(typeof(AchievementsHelper), "CheckForDefeatedAllEnemiesAchievement", nameof(FightWon)); P(typeof(AchievementsHelper), "AfterBossDefeated", nameof(BossDefeated));
     }
-    static bool Counts(Player p) => p == null || !p.RunState.GameMode.AreAchievementsAndEpochsLocked();
+    // Two things have other names from 0.115 on: whether a run counts, and a character's wins (one number before, one for each game mode now)
+    static readonly MethodInfo _locked = AccessTools.Method("MegaCrit.Sts2.Core.Helpers.GameModeHelper:AreAchievementsAndEpochsLockedForRun"), _lockedOld = AccessTools.Method("MegaCrit.Sts2.Core.Runs.GameModeExtension:AreAchievementsAndEpochsLocked");
+    static bool Counts(Player p) => p == null || !(bool)(_locked != null ? _locked.Invoke(null, new object[] { p.RunState }) : _lockedOld.Invoke(null, new object[] { p.RunState.GameMode }));
+    static readonly PropertyInfo _wins = typeof(CharacterStats).GetProperty("TotalWins"); static readonly (PropertyInfo Mode, PropertyInfo Wins)[] _winsByMode = typeof(CharacterStats).GetProperties().Select(m => (m, m.PropertyType.GetProperty("TotalWins"))).Where(m => m.Item2 != null).ToArray();
+    static int Wins(CharacterStats c) => _wins != null ? (int)_wins.GetValue(c) : _winsByMode.Sum(m => m.Mode.GetValue(c) is { } s ? (int)m.Wins.GetValue(s) : 0);
+    public static bool Ready => (_locked ?? _lockedOld) != null && (_wins != null || _winsByMode.Length > 0);
     static bool Earn(string name) => Enum.TryParse<Achievement>(name, out var a) && Earn(a);
     static bool Earn(Achievement a)
     {
@@ -44,7 +50,7 @@ static class Trophies
     static bool FromSave()
     {
         var p = SaveManager.Instance.Progress; bool any = false; int wins = 0;
-        foreach (var c in p.CharacterStats) if (c.Value.TotalWins > 0) { wins++; any |= Earn(Cased(c.Key.Entry) + "Win"); }
+        foreach (var c in p.CharacterStats) if (Wins(c.Value) > 0) { wins++; any |= Earn(Cased(c.Key.Entry) + "Win"); }
         bool Won(MonsterModel m) => p.EnemyStats.TryGetValue(m.Id, out var e) && e.TotalWins > 0;
         foreach (var a in ModelDb.Acts) if (Enum.TryParse<Achievement>("Defeat" + Cased(a.Id.Entry) + "Enemies", out var done) && !p.IsAchievementUnlocked(done) && a.AllMonsters.Any() && a.AllMonsters.All(Won)) any |= Earn(done);
         if (wins > 0 || ModelDb.Acts.Any(a => a.AllBossEncounters.Any(b => p.EncounterStats.TryGetValue(b.Id, out var e) && e.TotalWins > 0))) any |= Earn("DefeatOneBoss");

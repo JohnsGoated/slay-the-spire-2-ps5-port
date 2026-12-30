@@ -36,6 +36,6 @@ public static class PerfProbe
     static void MenuReady(NMainMenu __instance)
     {
         var seed = System.Environment.GetEnvironmentVariable("AUTOSLAY"); if (_started || string.IsNullOrEmpty(seed)) return; _started = true;
-        __instance.GetTree().CreateTimer(6.0).Timeout += () => new AutoSlayer().Start(seed);
+        __instance.GetTree().CreateTimer(6.0).Timeout += () => { var m = AccessTools.Method(typeof(AutoSlayer), "Start"); var q = m.GetParameters(); var v = new object[q.Length]; v[0] = seed; for (int i = 1; i < v.Length; i++) v[i] = q[i].HasDefaultValue ? q[i].DefaultValue : null; m.Invoke(new AutoSlayer(), v); };   // 0.115 has more parameters than 0.111
     }
 }

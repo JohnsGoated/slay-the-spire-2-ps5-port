@@ -27,7 +27,7 @@ To update the port, copy the new files over the old ones. `game`, `mods`, `saves
 - 1080p at 60 pictures a second, in menus and in fights. When a room opens there can be a hitch of up to about a tenth of a second, and a little more in the first fight after a start
 - Controller with PlayStation icons, music, sound, saving, continuing and quitting work
 - Mods load as on the PC, through the game's own mod loader, including ones built on BaseLib and RitsuLib. Mods that start another Windows program can't work on a PS5. Play Advisor is one, so the port leaves it out
-- Tested so far on one PS5 with firmware 12.40 and game version 0.111.1. The port needs a version of the game made with Godot 4.5; it tells you if yours isn't
+- Tested so far on one PS5 with firmware 12.40, with game version 0.111.1 and Steam's public beta 0.115.0. The port needs a version of the game made with Godot 4.5; it tells you if yours isn't
 - Trophies: see [below](#trophies)
 - Steam's own things (cloud saves, playing with Steam friends) aren't there
 
