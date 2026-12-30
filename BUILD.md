@@ -16,7 +16,7 @@ The build runs on Windows with WSL 2 (Ubuntu with clang 18, set its name in `POR
 3. **Engine:** `wsl.sh godot-get.sh`, `wsl.sh godot.sh`.
 4. **Harmony:** clone it to `src/harmony` with MonoMod in `src/harmony/LocalMonoMod`, apply the two patches, `dotnet build Lib.Harmony/Lib.Harmony.csproj -c Release -f net10.0`.
 5. **The program:** `wsl.sh game.sh`, `wsl.sh relay.sh` (the trophy helper), `python build/stage.py`, `build/helper.sh` (the port's .NET part).
-6. **Package:** `python build/release.py <version>` makes the zip and stops if a file of the game is in it.
+6. **Package:** `python build/release.py <version>` makes the zip and stops if a file of the game is in it. It needs `pip install pillow numpy etcpak`: the menu's background is also written as `pic0.dds`, because the PS5 only takes a background in from that file, while the game is being added.
 
 `build/try.sh`, `play.py`, `shot.py`, `probe.py` and `bench.py` start and measure the app on a PS5 (`PS5_HOST` is its address).
 

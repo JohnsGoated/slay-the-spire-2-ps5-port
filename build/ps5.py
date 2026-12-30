@@ -1,10 +1,10 @@
-"""Talks to the PS5 for this port. Only ever writes below /data/sts2port, /data/homebrew/<this port's app> and that app's menu pictures in /user/appmeta.
+"""Talks to the PS5 for this port. Only ever writes below /data/sts2port, /data/homebrew/<this port's app> and that app's menu pictures in /user/appmeta and /user/app.
 usage: ps5.py put <local folder or file> <remote>   copy what is missing or changed, each file checked by size
        ps5.py run <payload.elf> [seconds]          send a payload to elfldr and show its log (port 5100)
        ps5.py get <remote> <local>   |   ps5.py ls <remote>"""
 import ftplib, hashlib, io, json, os, posixpath, socket, sys, time
 from concurrent.futures import ThreadPoolExecutor
-HOST = os.environ["PS5_HOST"]; OK = ("/data/sts2port", "/data/homebrew/PPSA57202", "/user/appmeta/PPSA57202/")   # the last one: this app's own menu pictures
+HOST = os.environ["PS5_HOST"]; OK = ("/data/sts2port", "/data/homebrew/PPSA57202", "/user/appmeta/PPSA57202/", "/user/app/PPSA57202/sce_sys/")   # the last two: this app's own menu pictures
 def ftp():
     f = ftplib.FTP(); f.connect(HOST, 2121, timeout=60); f.login(); f.voidcmd("TYPE I")
     r = f.sendcmd("SELF")          # the server otherwise shows program files unpacked, with another size

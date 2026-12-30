@@ -50,7 +50,14 @@ def text(im, lines, size, x, y, mid=False):
         for i, t in enumerate(lines): g.text((x + off[0], y + off[1] + i * size * 1.08), t, font=f, fill=col, anchor="ma" if mid else "la")
         im = Image.alpha_composite(im, s.filter(ImageFilter.GaussianBlur(blur)) if blur else s)
     return im.convert("RGB")
+def dds(folder):
+    """pic0.dds and pic1.dds beside the PNGs: BC7, no mipmaps. The PS5 menu only lists a background when it finds pic0.dds at install."""
+    import etcpak, struct
+    for n in ("pic0", "pic1"):
+        im = Image.open(f"{folder}/{n}.png").convert("RGBA"); w, h = im.size; b = etcpak.compress_bc7(im.tobytes(), w, h); assert len(b) == w * h
+        head = b"DDS " + struct.pack("<7I", 124, 0xA1007, h, w, w * h, 1, 1) + bytes(44) + struct.pack("<2I4s5I", 32, 4, b"DX10", 0, 0, 0, 0, 0) + struct.pack("<5I", 0x1000, 0, 0, 0, 0) + struct.pack("<5I", 98, 3, 0, 1, 0)
+        assert len(head) == 148; open(f"{folder}/{n}.dds", "wb").write(head + b)
 def release():
     b = scene(W, H, .70); b.save(O + "/release/pic0.png"); text(b, ["Slay the", "Spire 2"], 330, 260, 1130).save(O + "/release/pic1.png")
     text(scene(1024, 1024, .5), ["Slay the Spire 2"], 112, 512, 850, True).resize((512, 512), Image.LANCZOS).save(O + "/release/icon0.png"); text(scene(1200, 1800, .5), ["Slay the", "Spire 2"], 210, 600, 1290, True).resize((600, 900), Image.LANCZOS).save(O + "/release/cover.png")
-if __name__ == "__main__": globals()[sys.argv[1]]()
+if __name__ == "__main__": globals()[sys.argv[1]](*sys.argv[2:])
